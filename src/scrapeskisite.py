@@ -19,6 +19,9 @@ Data saved to the file SkiEvents.txt
 @Links: https://github.com/DarekRepos
 """
 
+import argparse
+import json
+
 import requests
 from bs4 import BeautifulSoup
 
@@ -70,11 +73,28 @@ def write_event_data(file, node, fields):
             file.write(event.get_text() + "|")
 
 
-def scrape():
-    """
-    Main function that program are executed
-    """
-    fields = ["programgl_czas", "programgl_impreza", "programgl_wydarzenie"]
+def event_records(nodes, fields):
+    """Associate each event with the most recent date heading."""
+    date = None
+    for node in nodes:
+        if "programgl_data" in node.get("class", []):
+            date = node.get_text(strip=True)
+            continue
+
+        record = {"date": date}
+        for field, name in fields.items():
+            value = node.find("div", class_=field)
+            record[name] = value.get_text(" ", strip=True) if value else None
+        yield record
+
+
+def scrape(as_json=False):
+    """Append text to SkiEvents.txt or write a JSON snapshot to SkiEvents.json."""
+    fields = {
+        "programgl_czas": "time",
+        "programgl_impreza": "competition",
+        "programgl_wydarzenie": "event",
+    }
 
     url = "http://www.skokinarciarskie.pl/"
     session = requests.Session()
@@ -90,12 +110,23 @@ def scrape():
     )
     soup = BeautifulSoup(response.content, "html.parser")
 
+    nodes = soup.find_all(has_event_data_classes)
+    if as_json:
+        records = list(event_records(nodes, fields))
+        with open("SkiEvents.json", "w", encoding="utf-8") as file:
+            json.dump(records, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+        print("Data saved to the file SkiEvents.json")
+        return
+
     with open("SkiEvents.txt", "a+", encoding="utf-8") as file:
-        for node in soup.find_all(has_event_data_classes):
+        for node in nodes:
             write_event_data(file, node, fields)
             file.write("\n")
         print("Data saved to the file SkiEvents.txt")
 
 
 if __name__ == "__main__":
-    scrape()
+    parser = argparse.ArgumentParser(description="Save ski jumping events")
+    parser.add_argument("--json", action="store_true", help="Write events to SkiEvents.json")
+    scrape(as_json=parser.parse_args().json)
